@@ -1,0 +1,54 @@
+:root {
+  --bg-page: #0e1015;
+  --bg-surface: #161922;
+  --bg-elevated: #1e222e;
+  --border: #2a2f3e;
+  --gold: #e5b341;
+  --gold-hover: #f0c259;
+  --gold-soft: rgba(229, 179, 65, 0.14);
+  --text-primary: #f3f4f6;
+  --text-secondary: #c5cad3;
+  --text-muted: #8b93a4;
+  --danger-bg: rgba(185, 28, 28, 0.16);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --danger-text: #fca5a5;
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --radius: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+img {
+  display: block;
+}
