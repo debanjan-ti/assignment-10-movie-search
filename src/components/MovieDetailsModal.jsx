@@ -1,4 +1,13 @@
+import { useEffect, useRef } from 'react';
 import { createFallbackPoster, getPosterSrc } from '../services/omdbApi.js';
+
+function getFocusable(container) {
+  return Array.from(
+    container.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null);
+}
 
 function MovieDetailsModal({
   movie,
@@ -8,18 +17,69 @@ function MovieDetailsModal({
   onToggleFavorite,
   onClose,
 }) {
+  const panelRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const startedOnBackdropRef = useRef(false);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const prevActive = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusable = getFocusable(panelRef.current);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      if (prevActive && typeof prevActive.focus === 'function') {
+        prevActive.focus();
+      }
+    };
+  }, []);
+
   return (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Movie details"
+      aria-labelledby={movie?.Title ? 'movie-modal-title' : undefined}
+      aria-label={!movie?.Title ? 'Movie details' : undefined}
+      onMouseDown={(event) => {
+        startedOnBackdropRef.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (startedOnBackdropRef.current && event.target === event.currentTarget) {
+          onClose();
+        }
+        startedOnBackdropRef.current = false;
       }}
     >
-      <div className="modal-panel">
+      <div ref={panelRef} className="modal-panel">
         <button
+          ref={closeBtnRef}
           type="button"
           className="modal-close"
           aria-label="Close movie details"
@@ -46,6 +106,7 @@ function MovieDetailsModal({
           <div className="details-layout">
             <div className="details-poster-col">
               <img
+                key={movie.imdbID}
                 src={getPosterSrc(movie.Poster, movie.Title)}
                 alt={`Poster for ${movie.Title}`}
                 className="details-poster"
@@ -81,7 +142,7 @@ function MovieDetailsModal({
                   ? ` · ${movie.Runtime}`
                   : ''}
               </p>
-              <h2>{movie.Title}</h2>
+              <h2 id="movie-modal-title">{movie.Title}</h2>
 
               {movie.Genre && movie.Genre !== 'N/A' && (
                 <div className="genre-chips">

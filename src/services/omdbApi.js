@@ -1,8 +1,10 @@
 const OMDB_BASE = 'https://www.omdbapi.com/';
 
 function createFallbackPoster(title = 'No Poster') {
-  const safeTitle = String(title)
-    .slice(0, 28)
+  const rawTitle = String(title || 'No Poster');
+  const trimmedTitle =
+    rawTitle.length > 22 ? `${rawTitle.slice(0, 21).trimEnd()}…` : rawTitle;
+  const safeTitle = trimmedTitle
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -12,8 +14,8 @@ function createFallbackPoster(title = 'No Poster') {
       <rect x="20" y="20" width="260" height="405" rx="8" fill="none" stroke="#e5b341" stroke-opacity="0.3" stroke-width="1.5" />
       <circle cx="150" cy="185" r="42" fill="#e5b341" fill-opacity="0.12" />
       <path d="M138 168 L174 185 L138 202 Z" fill="#e5b341" />
-      <text x="150" y="270" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#d1d5db">${safeTitle}</text>
-      <text x="150" y="294" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" letter-spacing="1.8" fill="#6b7280">POSTER UNAVAILABLE</text>
+      <text x="150" y="270" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#e5e7eb">${safeTitle}</text>
+      <text x="150" y="294" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" letter-spacing="1.8" fill="#9ca3af">POSTER UNAVAILABLE</text>
     </svg>
   `.trim();
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
@@ -23,7 +25,8 @@ export function getPosterSrc(posterUrl, title) {
   if (!posterUrl || posterUrl === 'N/A') {
     return createFallbackPoster(title);
   }
-  return posterUrl;
+  // Upgrade http:// OMDb poster links to https:// to avoid mixed-content blocks
+  return String(posterUrl).replace(/^http:\/\//i, 'https://');
 }
 
 export { createFallbackPoster };
@@ -55,17 +58,7 @@ function handleOmdbPayloadError(payload) {
   return err;
 }
 
-export async function searchMovies({ query, type, page = 1, apiKey, signal }) {
-  const key = ensureApiKey(apiKey);
-  const params = new URLSearchParams({
-    apikey: key,
-    s: query.trim(),
-    page: String(page),
-  });
-  if (type && type !== 'all') {
-    params.set('type', type);
-  }
-
+async function fetchOmdbJson(params, signal) {
   let response;
   try {
     response = await fetch(`${OMDB_BASE}?${params.toString()}`, { signal });
@@ -78,16 +71,41 @@ export async function searchMovies({ query, type, page = 1, apiKey, signal }) {
     throw netErr;
   }
 
-  const data = await response.json();
-  if (!response.ok || data.Response === 'False') {
-    if (response.status === 401) {
-      const authErr = new Error('Invalid OMDb API key (HTTP 401).');
-      authErr.code = 'INVALID_KEY';
-      throw authErr;
-    }
-    throw handleOmdbPayloadError(data);
+  if (response.status === 401) {
+    const authErr = new Error('Invalid OMDb API key (HTTP 401).');
+    authErr.code = 'INVALID_KEY';
+    throw authErr;
   }
 
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    const parseErr = new Error(
+      `Unexpected non-JSON response from OMDb (HTTP ${response.status}).`
+    );
+    parseErr.code = 'OMDB_ERROR';
+    throw parseErr;
+  }
+
+  if (!response.ok || data?.Response === 'False') {
+    throw handleOmdbPayloadError(data);
+  }
+  return data;
+}
+
+export async function searchMovies({ query, type, page = 1, apiKey, signal }) {
+  const key = ensureApiKey(apiKey);
+  const params = new URLSearchParams({
+    apikey: key,
+    s: query.trim(),
+    page: String(page),
+  });
+  if (type && type !== 'all') {
+    params.set('type', type);
+  }
+
+  const data = await fetchOmdbJson(params, signal);
   return {
     items: Array.isArray(data.Search) ? data.Search : [],
     totalResults: Number(data.totalResults || 0),
@@ -101,11 +119,5 @@ export async function fetchMovieDetails({ imdbID, apiKey, signal }) {
     i: imdbID,
     plot: 'full',
   });
-
-  const response = await fetch(`${OMDB_BASE}?${params.toString()}`, { signal });
-  const data = await response.json();
-  if (!response.ok || data.Response === 'False') {
-    throw handleOmdbPayloadError(data);
-  }
-  return data;
+  return fetchOmdbJson(params, signal);
 }

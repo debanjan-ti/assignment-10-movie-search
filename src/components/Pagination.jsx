@@ -1,11 +1,13 @@
 function Pagination({ currentPage, totalResults, pageSize = 10, onPageChange }) {
-  const totalPages = Math.ceil(totalResults / pageSize);
+  // OMDb API accepts page 1..100 (maximum 1,000 results)
+  const totalPages = Math.min(100, Math.ceil(totalResults / pageSize));
   if (totalPages <= 1) return null;
 
   const start = Math.max(1, currentPage - 2);
   const end = Math.min(totalPages, start + 4);
+  const adjustedStart = Math.max(1, end - 4);
   const pages = [];
-  for (let p = start; p <= end; p += 1) {
+  for (let p = adjustedStart; p <= end; p += 1) {
     pages.push(p);
   }
 
@@ -20,7 +22,7 @@ function Pagination({ currentPage, totalResults, pageSize = 10, onPageChange }) 
         &larr; Prev
       </button>
 
-      {start > 1 && (
+      {adjustedStart > 1 && (
         <>
           <button
             type="button"
@@ -29,7 +31,7 @@ function Pagination({ currentPage, totalResults, pageSize = 10, onPageChange }) 
           >
             1
           </button>
-          {start > 2 && <span className="page-ellipsis">&hellip;</span>}
+          {adjustedStart > 2 && <span className="page-ellipsis">&hellip;</span>}
         </>
       )}
 

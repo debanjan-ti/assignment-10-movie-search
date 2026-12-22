@@ -145,7 +145,9 @@
 }
 
 .key-inline-form input {
-  min-width: 220px;
+  flex: 1 1 180px;
+  min-width: 0;
+  width: 100%;
   padding: 0.5rem 0.78rem;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -182,7 +184,7 @@
 
 .search-strip input:focus,
 .search-strip select:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--gold);
   box-shadow: 0 0 0 3px var(--gold-soft);
 }
@@ -213,7 +215,7 @@
 /* Movie Grid */
 .movie-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   gap: 1.25rem;
 }
 
@@ -284,7 +286,6 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  flex: 1;
 }
 
 .movie-title-btn:hover {
@@ -292,6 +293,7 @@
 }
 
 .movie-card-footer {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -303,6 +305,7 @@
 .movie-year {
   font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .fav-btn {
@@ -314,6 +317,7 @@
   font-weight: 600;
   padding: 0.24rem 0.55rem;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .fav-btn.active {
@@ -468,13 +472,20 @@
 }
 
 .modal-close {
-  position: absolute;
-  top: 0.9rem;
-  right: 1rem;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.7rem;
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(22, 25, 34, 0.85);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 1.5rem;
   line-height: 1;
   cursor: pointer;
 }
@@ -626,6 +637,16 @@
 
 .cinema-footer code {
   color: var(--gold);
+}
+
+.footer-link-btn {
+  background: transparent;
+  border: none;
+  color: var(--gold);
+  text-decoration: underline;
+  font-size: inherit;
+  cursor: pointer;
+  padding: 0;
 }
 
 /* Responsive */

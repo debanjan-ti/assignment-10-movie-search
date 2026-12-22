@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDebounce } from './hooks/useDebounce.js';
 import { fetchMovieDetails, searchMovies } from './services/omdbApi.js';
 import MovieCard from './components/MovieCard.jsx';
@@ -46,7 +46,14 @@ function App() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
 
-  const debouncedQuery = useDebounce(searchText.trim(), 500);
+  const detailsControllerRef = useRef(null);
+  const prevSearchKeyRef = useRef('');
+
+  const trimmedInput = searchText.trim();
+  const debouncedInput = useDebounce(trimmedInput, 500);
+  // Immediately clear results when input is cleared (no 500ms stale wait)
+  const effectiveQuery = trimmedInput ? debouncedInput : '';
+
   const envApiKey = import.meta.env.VITE_OMDB_API_KEY || '';
   const activeApiKey = sessionApiKey || envApiKey;
   const hasApiKey =
@@ -61,20 +68,30 @@ function App() {
     }
   }, [favorites]);
 
-  // Reset to page 1 when debounced query or type changes
   useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedQuery, mediaType]);
+    return () => detailsControllerRef.current?.abort();
+  }, []);
 
-  // Debounced search fetch
+  // Debounced search fetch — avoids wasted fetch on stale page when query/type changes
   useEffect(() => {
-    if (!debouncedQuery) {
+    if (activeTab !== 'search') return undefined;
+
+    if (!effectiveQuery) {
+      prevSearchKeyRef.current = '';
       setMovies([]);
       setTotalResults(0);
       setError(null);
       setLoading(false);
       return undefined;
     }
+
+    const searchKey = `${effectiveQuery}|${mediaType}`;
+    if (prevSearchKeyRef.current && prevSearchKeyRef.current !== searchKey && currentPage !== 1) {
+      prevSearchKeyRef.current = searchKey;
+      setCurrentPage(1);
+      return undefined;
+    }
+    prevSearchKeyRef.current = searchKey;
 
     const controller = new AbortController();
 
@@ -83,16 +100,17 @@ function App() {
       setError(null);
       try {
         const result = await searchMovies({
-          query: debouncedQuery,
+          query: effectiveQuery,
           type: mediaType,
           page: currentPage,
           apiKey: activeApiKey,
           signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         setMovies(result.items);
         setTotalResults(result.totalResults);
       } catch (err) {
-        if (err.name === 'AbortError') return;
+        if (err.name === 'AbortError' || controller.signal.aborted) return;
         setMovies([]);
         setTotalResults(0);
         setError({
@@ -108,18 +126,28 @@ function App() {
 
     runSearch();
     return () => controller.abort();
-  }, [debouncedQuery, mediaType, currentPage, activeApiKey]);
+  }, [effectiveQuery, mediaType, currentPage, activeApiKey, activeTab]);
 
   const handleOpenDetails = async (imdbID, fallbackSummary) => {
+    detailsControllerRef.current?.abort();
+    const controller = new AbortController();
+    detailsControllerRef.current = controller;
+
     setSelectedId(imdbID);
     setDetails(null);
     setDetailsError('');
     setDetailsLoading(true);
 
     try {
-      const data = await fetchMovieDetails({ imdbID, apiKey: activeApiKey });
+      const data = await fetchMovieDetails({
+        imdbID,
+        apiKey: activeApiKey,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setDetails(data);
     } catch (err) {
+      if (err.name === 'AbortError' || controller.signal.aborted) return;
       if (fallbackSummary && err.code === 'MISSING_KEY') {
         setDetails({
           ...fallbackSummary,
@@ -130,8 +158,19 @@ function App() {
         setDetailsError(err.message || 'Unable to load details.');
       }
     } finally {
-      setDetailsLoading(false);
+      if (!controller.signal.aborted) {
+        setDetailsLoading(false);
+      }
     }
+  };
+
+  const handleCloseDetails = () => {
+    detailsControllerRef.current?.abort();
+    detailsControllerRef.current = null;
+    setSelectedId(null);
+    setDetails(null);
+    setDetailsError('');
+    setDetailsLoading(false);
   };
 
   const handleToggleFavorite = (movie) => {
@@ -162,6 +201,7 @@ function App() {
     if (!trimmed) return;
     setSessionApiKey(trimmed);
     setKeyInput('');
+    setError(null);
     try {
       sessionStorage.setItem(SESSION_KEY_NAME, trimmed);
     } catch {
@@ -169,7 +209,17 @@ function App() {
     }
   };
 
-  const totalPages = Math.ceil(totalResults / 10);
+  const handleClearSessionKey = () => {
+    setSessionApiKey('');
+    setError(null);
+    try {
+      sessionStorage.removeItem(SESSION_KEY_NAME);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const totalPages = Math.min(100, Math.ceil(totalResults / 10));
 
   return (
     <div className="cinema-shell">
@@ -183,11 +233,10 @@ function App() {
             </div>
           </div>
 
-          <div className="nav-tabs" role="tablist" aria-label="Views">
+          <div className="nav-tabs" role="group" aria-label="Views">
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'search'}
+              aria-pressed={activeTab === 'search'}
               className={activeTab === 'search' ? 'tab-btn active' : 'tab-btn'}
               onClick={() => setActiveTab('search')}
             >
@@ -195,8 +244,7 @@ function App() {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'favorites'}
+              aria-pressed={activeTab === 'favorites'}
               className={activeTab === 'favorites' ? 'tab-btn active' : 'tab-btn'}
               onClick={() => setActiveTab('favorites')}
             >
@@ -220,14 +268,15 @@ function App() {
                 >
                   omdbapi.com/apikey.aspx
                 </a>
-                , then add <code>VITE_OMDB_API_KEY</code> in{' '}
-                <code>assignment-10/.env</code> or paste it here for this
-                session.
+                , then add <code>VITE_OMDB_API_KEY</code> in <code>.env</code> or
+                paste it here for this session.
               </p>
             </div>
             <form className="key-inline-form" onSubmit={handleSaveSessionKey}>
               <input
                 type="password"
+                autoComplete="off"
+                aria-label="OMDb API key"
                 placeholder="Paste OMDb API key..."
                 value={keyInput}
                 onChange={(event) => setKeyInput(event.target.value)}
@@ -245,6 +294,7 @@ function App() {
               <div className="search-input-wrap">
                 <input
                   type="search"
+                  aria-label="Search movies, series, or episodes"
                   placeholder="Search movies, series, or episodes (500ms debounced)..."
                   value={searchText}
                   onChange={(event) => setSearchText(event.target.value)}
@@ -253,7 +303,10 @@ function App() {
               <select
                 aria-label="Filter by media type"
                 value={mediaType}
-                onChange={(event) => setMediaType(event.target.value)}
+                onChange={(event) => {
+                  setMediaType(event.target.value);
+                  setCurrentPage(1);
+                }}
               >
                 <option value="all">All Types</option>
                 <option value="movie">Movies</option>
@@ -262,7 +315,7 @@ function App() {
               </select>
             </section>
 
-            {!debouncedQuery ? (
+            {!effectiveQuery ? (
               <div className="cinema-empty">
                 <span className="empty-star" aria-hidden="true">&#127916;</span>
                 <h2>Search the film archive</h2>
@@ -274,7 +327,7 @@ function App() {
             ) : loading ? (
               <div className="cinema-empty" role="status">
                 <div className="spinner" aria-hidden="true" />
-                <p>Searching OMDb for &ldquo;{debouncedQuery}&rdquo;...</p>
+                <p>Searching OMDb for &ldquo;{effectiveQuery}&rdquo;...</p>
               </div>
             ) : error ? (
               <div className="cinema-empty error-state" role="alert">
@@ -284,13 +337,23 @@ function App() {
                     : 'Search unavailable'}
                 </h2>
                 <p>{error.message}</p>
+                {error.code === 'INVALID_KEY' && sessionApiKey && (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={handleClearSessionKey}
+                  >
+                    Change Session API Key
+                  </button>
+                )}
               </div>
             ) : (
               <>
                 <div className="results-bar">
                   <p>
                     Found <strong>{totalResults.toLocaleString()}</strong>{' '}
-                    results for &ldquo;{debouncedQuery}&rdquo;
+                    results for &ldquo;{effectiveQuery}&rdquo;
+                    {totalResults > 1000 && ' (showing first 1,000)'}
                   </p>
                   <span>
                     Page {currentPage} of {totalPages || 1}
@@ -364,6 +427,18 @@ function App() {
         <p>
           CineVault &middot; Powered by OMDb API &middot; Debounced search (500ms)
           &middot; Favorites stored in <code>localStorage</code>
+          {sessionApiKey && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="footer-link-btn"
+                onClick={handleClearSessionKey}
+              >
+                Clear session API key
+              </button>
+            </>
+          )}
         </p>
       </footer>
 
@@ -374,11 +449,7 @@ function App() {
           error={detailsError}
           isFavorite={isMovieFavorite(selectedId)}
           onToggleFavorite={handleToggleFavorite}
-          onClose={() => {
-            setSelectedId(null);
-            setDetails(null);
-            setDetailsError('');
-          }}
+          onClose={handleCloseDetails}
         />
       )}
     </div>
